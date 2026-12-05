@@ -374,6 +374,39 @@ Repeat Phases 3–9 with: a separate state key (`clouddesk/staging/terraform.tfs
 
 ---
 
+## 4a. Supabase Auth setup (real signup and login)
+
+Status: implemented and validated offline only. **Never run against a real Supabase project.**
+
+Dashboard checklist (Authentication section of the Supabase project):
+
+1. **Email confirmations ON.** Account takeover protection depends on confirmed emails.
+2. **Anonymous sign-ins OFF.** The backend also returns 403 for them.
+3. **Site URL** = the console URL; **Redirect URLs** include `<site>/auth/callback` and `<site>/reset-password`.
+4. **JWT secret.** Copy the project's **legacy JWT secret** to `SUPABASE_JWT_SECRET`. New projects default to
+   asymmetric signing keys (ES256 through JWKS); the backend only verifies HS256 today, so use the legacy
+   secret until the JWKS follow-up lands. Set `SUPABASE_URL` too (the backend then checks `iss`).
+5. **Custom SMTP** before opening signup. The default sender is rate-limited and only reaches team members.
+6. **Minimum password length** of at least 8 (the console enforces 8 on its own forms).
+7. **Migrations.** Apply `0001`, `0002` and `0003` from `database/migrations/` in order. Do **not** apply
+   `database/seed.sql`: its demo profiles include an admin, and a Supabase user can never claim those rows.
+8. **Frontend build args** (rebuilt per environment): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
+   `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_DEMO_MODE=false`. The service-role key is never a frontend value.
+9. **Run** with `docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build` (or the equivalent ECS values).
+   The backend refuses to start with `DEMO_MODE=true` when `ENVIRONMENT` is staging or production.
+
+First admin: sign up in the console, confirm the email, sign in once (or rely on the trigger), then run
+against the production database:
+
+```bash
+make set-role EMAIL=you@example.com ROLE=admin
+```
+
+Later role changes: Settings, Users and roles (admin only). `make set-role` is also the recovery path.
+Retrieval on Qdrant still uses fake embeddings until the embeddings follow-up.
+
+---
+
 ## 5. Application environment variables on ECS
 
 Backend task:

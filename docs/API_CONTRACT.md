@@ -21,6 +21,26 @@ Errors: `{ "detail": string }` with proper HTTP status.
 
 `User = { id, email, full_name, role, avatar_url? }`
 
+Token sources: `Authorization: Bearer <jwt>` accepts a demo token (`DEMO_MODE=true`) or a Supabase Auth access token
+(HS256, `aud=authenticated`, signed with `SUPABASE_JWT_SECRET`; when `SUPABASE_URL` is set, `iss` must equal
+`{SUPABASE_URL}/auth/v1`). The role is **always** read from `profiles.role`; `role`, `app_metadata.*` and
+`user_metadata.*` claims are ignored. The first valid Supabase token for an unknown `sub` creates a `viewer` profile.
+
+`/auth/me` (and every protected route) errors:
+- **401** missing, invalid or expired token, wrong `aud`, or wrong `iss` when `SUPABASE_URL` is set.
+- **403** `Anonymous sessions are not allowed` (`is_anonymous=true`); **403** `An email address is required` (no `email` claim).
+- **409** `Profile conflict: contact an administrator`: the email already belongs to a profile with a different id. Profiles are never linked by email.
+
+## Users (admin only)
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/users?search=&page=1&page_size=20` | – | `{ items: User[], total, page, page_size }`. Sorted by email; `search` matches email or name. Same paging limits as tickets. |
+| PATCH | `/users/{id}/role` | `{ role: "viewer"|"agent"|"admin" }` (no other fields; extra fields are **422**) | `User` |
+
+Errors: **401** without a token, **403** below admin, **404** `User not found`, **422** bad role, **409** `Cannot remove the last admin`
+(self-demotion included). Setting the current role again returns 200 unchanged. Each change is audited
+(`event=role_changed`, `target_user_id`, `from`, `to`).
+
 ## Dashboard
 `GET /dashboard/summary` → `{ open_tickets, resolved_today, pending_approvals, escalations_open, avg_resolution_minutes, by_severity:{low,medium,high,critical}, by_category:{[category]:number}, recent_tickets: TicketSummary[], agent_activity: WorkflowEvent[] }`
 

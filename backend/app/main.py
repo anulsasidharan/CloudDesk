@@ -19,10 +19,12 @@ from app.api.customers import router as customers_router
 from app.api.health import router as health_router
 from app.api.knowledge import router as knowledge_router
 from app.api.tickets import router as tickets_router
+from app.api.users import router as users_router
 from app.core.config import get_settings
 from app.core.database import create_tables, dispose_engine
 from app.core.logging import setup_logging
 from app.core.redis import close_redis
+from app.core.runtime_checks import validate_runtime
 from app.middleware.audit import AuditMiddleware
 from app.middleware.rate_limit import RateLimitMiddleware
 from app.middleware.request_id import REQUEST_ID_HEADER, RequestIdMiddleware
@@ -32,7 +34,8 @@ from app.services.seed_service import bootstrap_demo_data
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Create tables, then load the demo data when ``DEMO_MODE`` is on and the DB is empty."""
+    """Refuse unsafe config, create tables, load demo data (``DEMO_MODE`` on, empty DB)."""
+    validate_runtime(get_settings())
     await create_tables()
     if get_settings().demo_mode:
         await bootstrap_demo_data()
@@ -72,6 +75,7 @@ def create_app() -> FastAPI:
     app.include_router(approvals_router, prefix="/api/v1")
     app.include_router(customers_router, prefix="/api/v1")
     app.include_router(knowledge_router, prefix="/api/v1")
+    app.include_router(users_router, prefix="/api/v1")
     return app
 
 

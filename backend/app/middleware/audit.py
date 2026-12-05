@@ -1,12 +1,14 @@
 """Write one ``audit_logs`` row for every state-changing request (N6).
 
 Runs innermost (after CORS, RequestId and RateLimit) so it sees the final status of the route.
-It records who (from the bearer token, if valid), what (method + path), the status code and the
-request id. It never stores request bodies, query strings or tokens. A failure to write the row is
+It records who (the resolved user that ``get_current_user`` left in ``scope["state"]``, else the
+identity in a valid bearer token with no role), what (method + path), the status code and the
+request id. Routes may add ``scope["state"]["audit_detail"]`` (a dict) to enrich the row. It never stores request bodies, query strings or tokens. A failure to write the row is
 logged and swallowed: auditing must not turn a successful request into an error.
 """
 
 import logging
+from typing import Any
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -49,16 +51,26 @@ class AuditMiddleware:
 
     async def _record(self, scope: Scope, status_code: int) -> None:
         actor_id = actor_email = actor_role = None
-        token = bearer_token(_header(scope, b"authorization"))
-        if token:
-            try:
-                user = decode_token(token)
-            except TokenError:
-                pass
-            else:
-                actor_id, actor_email, actor_role = user.id, user.email, user.role
-        state = scope.get("state") or {}
-        request_id = state.get("request_id") if isinstance(state, dict) else None
+        state = scope.get("state")
+        if not isinstance(state, dict):
+            state = {}
+        resolved = state.get("auth_user")
+        if resolved is not None:
+            actor_id, actor_email, actor_role = resolved.id, resolved.email, resolved.role
+        else:
+            token = bearer_token(_header(scope, b"authorization"))
+            if token:
+                try:
+                    claims = decode_token(token)
+                except TokenError:
+                    pass
+                else:
+                    actor_id, actor_email = claims.id, claims.email  # role unknown: not resolved
+        request_id = state.get("request_id")
+        extra = state.get("audit_detail")
+        detail: dict[str, Any] = {"actor_role": actor_role}
+        if isinstance(extra, dict):
+            detail.update(extra)
         try:
             async with session_scope() as session:
                 await AuditRepository(session).add(
@@ -68,7 +80,7 @@ class AuditMiddleware:
                     path=scope["path"][:500],
                     status_code=status_code,
                     request_id=request_id,
-                    detail={"actor_role": actor_role},
+                    detail=detail,
                 )
         except Exception:
             _logger.exception("could not write audit log")

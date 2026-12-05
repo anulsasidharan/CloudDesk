@@ -29,6 +29,11 @@ export interface User {
   email: string;
   full_name: string;
   role: Role;
+  avatar_url?: string | null;
+}
+
+export interface RoleUpdate {
+  role: Role;
 }
 
 export interface TokenResponse {

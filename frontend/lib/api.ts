@@ -1,4 +1,5 @@
 // The ONLY place the console talks to the backend (CLAUDE.md section 11).
+import { getSupabase } from "./supabase";
 import type {
   AgentsResponse,
   AppSettings,
@@ -62,6 +63,37 @@ export function clearToken(): void {
   }
 }
 
+/** The demo token if present, else the Supabase session's access token (null when signed out). */
+export async function getAccessToken(): Promise<string | null> {
+  const demo = getToken();
+  if (demo) return demo;
+  const supabase = getSupabase();
+  if (!supabase) return null;
+  const { data } = await supabase.auth.getSession();
+  return data.session?.access_token ?? null;
+}
+
+/** Forget every credential: the demo token and any Supabase session. */
+export async function signOutEverywhere(): Promise<void> {
+  clearToken();
+  try {
+    await getSupabase()?.auth.signOut();
+  } catch {
+    /* already signed out or offline: the local session is cleared either way */
+  }
+}
+
+async function refreshedAccessToken(): Promise<string | null> {
+  const supabase = getSupabase();
+  if (!supabase) return null;
+  try {
+    const { data } = await supabase.auth.refreshSession();
+    return data.session?.access_token ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function redirectToLogin(reason = "expired"): void {
   window.location.assign(`/login?reason=${reason}`);
 }
@@ -106,31 +138,38 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
   const { method = "GET", body, query, auth = true, retryDelayMs = 400 } = opts;
   // Only idempotent reads are retried; retrying a POST could act twice.
   const retries = opts.retries ?? (method === "GET" ? 2 : 0);
-  const headers: Record<string, string> = { Accept: "application/json" };
-  if (body !== undefined) headers["Content-Type"] = "application/json";
-  const token = auth ? getToken() : null;
-  if (token) headers.Authorization = `Bearer ${token}`;
 
-  let res: Response | undefined;
-  for (let attempt = 0; attempt <= retries; attempt++) {
-    try {
-      res = await fetch(buildUrl(path, query), {
-        method,
-        headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      break;
-    } catch {
-      if (attempt === retries) throw new NetworkError();
-      await sleep(retryDelayMs * (attempt + 1));
+  async function send(token: string | null): Promise<Response> {
+    const headers: Record<string, string> = { Accept: "application/json" };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    if (token) headers.Authorization = `Bearer ${token}`;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        return await fetch(buildUrl(path, query), {
+          method,
+          headers,
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+      } catch {
+        if (attempt === retries) throw new NetworkError();
+        await sleep(retryDelayMs * (attempt + 1));
+      }
     }
+    throw new NetworkError();
   }
-  if (!res) throw new NetworkError();
+
+  const usingDemoToken = auth && getToken() !== null;
+  let res = await send(auth ? await getAccessToken() : null);
 
   if (res.status === 401 && auth) {
-    clearToken();
-    redirectToLogin("expired");
-    throw new ApiError(401, "Session expired");
+    // A Supabase access token may simply have expired: refresh once and retry once.
+    const fresh = usingDemoToken ? null : await refreshedAccessToken();
+    if (fresh) res = await send(fresh);
+    if (res.status === 401) {
+      await signOutEverywhere();
+      redirectToLogin("expired");
+      throw new ApiError(401, "Session expired");
+    }
   }
   if (!res.ok) throw new ApiError(res.status, await errorDetail(res));
   if (res.status === 204) return undefined as T;
@@ -141,6 +180,12 @@ export const api = {
   login: (payload: { email?: string; role?: Role }) =>
     request<TokenResponse>("/api/v1/auth/demo-login", { method: "POST", body: payload, auth: false }),
   me: () => request<User>("/api/v1/auth/me"),
+
+  // Admin only. A role change is a PATCH, so it is never auto-retried.
+  users: (q: { search?: string; page?: number; page_size?: number }) =>
+    request<Page<User>>("/api/v1/users", { query: q }),
+  setUserRole: (id: string, role: Role) =>
+    request<User>(`/api/v1/users/${encodeURIComponent(id)}/role`, { method: "PATCH", body: { role } }),
 
   dashboard: () => request<DashboardSummary>("/api/v1/dashboard/summary"),
 

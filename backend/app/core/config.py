@@ -54,6 +54,7 @@ class Settings(BaseSettings):
 
     jwt_secret: SecretStr = Field(default=SecretStr(""), repr=False)
     supabase_jwt_secret: SecretStr = Field(default=SecretStr(""), repr=False)
+    supabase_url: str = ""
 
     database_url: str = Field(
         default="sqlite+aiosqlite:///./data/support.db",
@@ -112,6 +113,12 @@ class Settings(BaseSettings):
         if supabase:
             return supabase
         return self.jwt_secret.get_secret_value()
+
+    @property
+    def jwt_issuer(self) -> str | None:
+        """Expected ``iss`` of a Supabase access token, or ``None`` when ``SUPABASE_URL`` is unset."""
+        base = self.supabase_url.strip().rstrip("/")
+        return f"{base}/auth/v1" if base else None
 
     @property
     def cors_origin_list(self) -> list[str]:

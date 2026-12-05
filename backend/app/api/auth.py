@@ -8,7 +8,6 @@ from app.core.database import get_session
 from app.core.security import AuthUser, SecretNotConfiguredError, get_current_user
 from app.repositories.people import ProfileRepository
 from app.schemas.auth import DemoLoginRequest, TokenResponse, User
-from app.schemas.common import Role
 from app.services import auth_service
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -36,7 +35,6 @@ async def me(
     session: AsyncSession = Depends(get_session),
 ) -> User:
     profile = await ProfileRepository(session).get(caller.id)
-    if profile is None:
-        # Valid token for a user that is not in our table (e.g. a Supabase user): trust the token.
-        return User(id=caller.id, email=caller.email, full_name=caller.email, role=Role(caller.role))
+    if profile is None:  # provisioning guarantees a row; this is a race with a delete
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated")
     return auth_service.to_user(profile)

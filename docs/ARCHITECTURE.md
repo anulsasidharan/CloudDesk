@@ -555,6 +555,34 @@ Relationships are logical. Foreign keys are fixed when `database/schema.sql` is 
 | Logs and events | Decisions, tool results, evidence scores, timings, tokens, errors. No raw prompts, hidden chain-of-thought, other customers, or secrets |
 | Deploy | Prod uses a reviewed plan and the prod var-file. `--auto-approve` is refused for staging and prod |
 
+### 6.1 Authentication (Supabase Auth)
+
+```text
+Browser ──signUp / signInWithPassword (anon key, PKCE)──▶ Supabase Auth ──email link──▶ /auth/callback
+Browser ──Authorization: Bearer <access token>──▶ FastAPI get_current_user
+   1. decode_token: HS256 (SUPABASE_JWT_SECRET), aud=authenticated, exp, iss when SUPABASE_URL is set
+   2. reject anonymous sessions (403) and tokens without an email (403)
+   3. ProfileRepository.get_or_provision(sub, email) in its own session_scope
+        unknown sub  -> insert a `viewer` profile (SAVEPOINT; lost race re-selects) + audit row
+        email owned by another id -> 409 (profiles are never linked by email)
+   4. AuthUser.role = profiles.role      (token claims role / app_metadata / user_metadata are ignored)
+   5. request.state.auth_user = user     (AuditMiddleware records actor and role from it)
+```
+
+- **Layering choice.** `get_current_user` stays in `core/security.py` and calls `ProfileRepository`, so
+  SQL still lives in repositories. `repositories/` does not import `core.security`, so there is no cycle,
+  and `core/` still never imports `agents/` or `services/`. Provisioning uses its own `session_scope()`,
+  otherwise a 403 on the first request would roll back the new profile.
+- **Roles.** New users are `viewer`. Only an admin changes a role (`PATCH /users/{id}/role`, audited, and
+  refused when it would remove the last admin) or the operator runs `make set-role EMAIL=... ROLE=admin`.
+- **Database trigger.** `database/migrations/0003_auth_profile_provisioning.sql` creates a `viewer`
+  profile when a row appears in `auth.users`, so users show up for admins as soon as they confirm. It
+  hard-codes `'viewer'`, is `security definer` with an empty `search_path`, and is skipped on plain Postgres.
+  RLS on `profiles` is unchanged: authenticated users can read their own row and cannot write.
+- **Demo login** exists only while `DEMO_MODE=true`. `validate_runtime` refuses to boot with
+  `DEMO_MODE=true` in staging or production, or with no JWT secret when `DEMO_MODE=false`.
+- **Not done:** asymmetric signing keys (JWKS). Only the legacy HS256 JWT secret is supported.
+
 ---
 
 ## 7. Local infrastructure
