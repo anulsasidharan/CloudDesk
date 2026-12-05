@@ -1,9 +1,10 @@
 # AWS scaffold: ECR + ECS Fargate + ALB + Secrets Manager + CloudWatch.
-# Status: written, NOT applied, NOT validated against a real account. Needs cloud credentials.
+# Status: written, NOT applied. `terraform validate` not yet run (terraform not installed locally). Needs cloud credentials.
 terraform {
   required_version = ">= 1.6"
   required_providers {
-    aws = { source = "hashicorp/aws", version = "~> 5.0" }
+    aws    = { source = "hashicorp/aws", version = "~> 5.0" }
+    random = { source = "hashicorp/random", version = "~> 3.6" }
   }
   backend "s3" {} # configured with -backend-config=backend.hcl (git-ignored)
 }
@@ -89,4 +90,4 @@ resource "aws_ecs_cluster" "main" {
   }
 }
 
-# Service, task definitions, ALB, networking and Redis are the next increment (see docs).
+# Network, ALB, Redis, EFS, IAM, secrets and ECS services live in the sibling *.tf files.
