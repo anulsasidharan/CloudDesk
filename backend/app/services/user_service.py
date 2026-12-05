@@ -15,9 +15,7 @@ class UserNotFoundError(LookupError):
     pass
 
 
-async def list_users(
-    session: AsyncSession, *, search: str, page: int, page_size: int
-) -> UserPage:
+async def list_users(session: AsyncSession, *, search: str, page: int, page_size: int) -> UserPage:
     profiles, total = await ProfileRepository(session).page(
         search, limit=page_size, offset=(page - 1) * page_size
     )

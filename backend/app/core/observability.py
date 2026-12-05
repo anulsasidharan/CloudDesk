@@ -83,7 +83,12 @@ class WorkflowTracer:
                 EventType.TOOL_CALLED,
                 node=node,
                 message=f"{call.tool}: {call.status}",
-                payload={"tool": call.tool, "ok": call.ok, "status": call.status, "error": call.error},
+                payload={
+                    "tool": call.tool,
+                    "ok": call.ok,
+                    "status": call.status,
+                    "error": call.error,
+                },
                 duration_ms=call.duration_ms,
             )
 

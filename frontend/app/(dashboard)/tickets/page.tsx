@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { useAsync, useDebounced } from "@/lib/hooks";
-import { formatDate, humanize } from "@/lib/format";
+import { canAct, formatDate, humanize } from "@/lib/format";
+import { useAuth } from "@/components/layout/AuthProvider";
+import { Button } from "@/components/ui/Button";
 import { PageHeader } from "@/components/ui/Card";
 import { DataState } from "@/components/ui/DataState";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -21,6 +23,7 @@ export default function TicketsPage() {
   const [severity, setSeverity] = useState("");
   const [page, setPage] = useState(1);
   const q = useDebounced(search);
+  const { user } = useAuth();
 
   const { data, error, loading, reload } = useAsync(
     () => api.tickets({ search: q, status, severity, page, page_size: PAGE_SIZE }),
@@ -30,7 +33,18 @@ export default function TicketsPage() {
   const select = "rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm";
   return (
     <>
-      <PageHeader title="Tickets" subtitle="Newest first. Open one to see the customer and the thread." />
+      <div className="flex items-start justify-between gap-4">
+        <PageHeader title="Tickets" subtitle="Newest first. Open one to see the customer and the thread." />
+        {canAct(user.role) ? (
+          <Link href="/tickets/new">
+            <Button>New ticket</Button>
+          </Link>
+        ) : (
+          <Button disabled title="Agents and admins can create tickets">
+            New ticket
+          </Button>
+        )}
+      </div>
       <div className="mb-4 flex flex-wrap gap-2">
         <input
           aria-label="Search tickets"

@@ -108,7 +108,9 @@ async def call_structured(
             logger.warning("structured output invalid (%s, attempt %d)", agent, attempt)
         except Exception as exc:
             raise LLMError(f"{agent}: {type(exc).__name__}") from exc
-    raise LLMError(f"{agent}: no valid structured output after {MAX_ATTEMPTS} attempts") from last_error
+    raise LLMError(
+        f"{agent}: no valid structured output after {MAX_ATTEMPTS} attempts"
+    ) from last_error
 
 
 def _usage(input_tokens: int, output_tokens: int) -> TokenUsage:
