@@ -3,3 +3,14 @@ name_prefix   = "clouddesk-staging"
 backend_count = 2
 region        = "us-east-1"
 # Secrets come from TF_VAR_* env vars, never from this file.
+# --- optional, see variables.tf ---
+# frontend_count        = 1
+# demo_mode             = true      # dev only: SQLite + demo users, no Supabase
+# certificate_arn       = "arn:aws:acm:..."   # required for staging/prod
+# supabase_url          = "https://<project>.supabase.co"
+# llm_provider          = "anthropic"
+# llm_model             = "claude-sonnet-5-5"
+# qdrant_url            = "https://<cluster>.qdrant.io"
+# allowed_ingress_cidrs = ["203.0.113.0/24"]
+# single_nat_gateway    = true      # false for prod
+# Secrets: export TF_VAR_database_url, TF_VAR_supabase_jwt_secret, TF_VAR_llm_api_key, TF_VAR_qdrant_api_key
