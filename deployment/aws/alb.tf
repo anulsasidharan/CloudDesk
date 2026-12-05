@@ -3,6 +3,7 @@
 resource "aws_lb" "main" {
   # checkov:skip=CKV_AWS_150: deletion protection is enabled for prod only (var.environment)
   # checkov:skip=CKV2_AWS_28: WAF is an optional follow-up
+  # checkov:skip=CKV_AWS_91: access-log bucket (ELB log-delivery policy, lifecycle, replication) is a planned follow-up; flow logs and app logs are on
   name                       = "${var.name_prefix}-alb"
   load_balancer_type         = "application"
   internal                   = false
@@ -14,6 +15,7 @@ resource "aws_lb" "main" {
 }
 
 resource "aws_lb_target_group" "backend" {
+  # checkov:skip=CKV_AWS_378: TLS terminates at the ALB; traffic to tasks stays inside private subnets and security groups
   name_prefix = "be-"
   port        = 8000
   protocol    = "HTTP"
@@ -31,6 +33,7 @@ resource "aws_lb_target_group" "backend" {
 }
 
 resource "aws_lb_target_group" "frontend" {
+  # checkov:skip=CKV_AWS_378: TLS terminates at the ALB; traffic to tasks stays inside private subnets and security groups
   name_prefix = "fe-"
   port        = 3000
   protocol    = "HTTP"
@@ -53,6 +56,7 @@ locals {
 
 # With a certificate: 80 redirects to 443 and 443 routes. Without: 80 routes (dev only; see variables.tf).
 resource "aws_lb_listener" "http" {
+  # checkov:skip=CKV_AWS_2: with a certificate this listener only redirects to HTTPS; plain HTTP forwarding is dev-only (no certificate_arn)
   load_balancer_arn = aws_lb.main.arn
   port              = 80
   protocol          = "HTTP"

@@ -5,6 +5,7 @@ resource "aws_elasticache_subnet_group" "main" {
 }
 
 resource "aws_elasticache_replication_group" "redis" {
+  # checkov:skip=CKV2_AWS_50: Multi-AZ failover is on for prod (2 nodes); dev/staging run one node to save cost
   # checkov:skip=CKV_AWS_31: AUTH token omitted; access is limited to the backend security group inside private subnets
   replication_group_id       = "${var.name_prefix}-redis"
   description                = "CloudDesk ${var.environment} cache"

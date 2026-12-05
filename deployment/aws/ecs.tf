@@ -40,6 +40,7 @@ locals {
 }
 
 resource "aws_ecs_task_definition" "backend" {
+  # checkov:skip=CKV_AWS_336: Python/uvicorn writes bytecode and temp files to the image filesystem; read-only root needs a tmp volume and a tested image first
   family                   = "${var.name_prefix}-backend"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
@@ -87,6 +88,7 @@ resource "aws_ecs_task_definition" "backend" {
 }
 
 resource "aws_ecs_task_definition" "frontend" {
+  # checkov:skip=CKV_AWS_336: Next.js standalone writes its cache under .next; read-only root needs a tmp volume and a tested image first
   family                   = "${var.name_prefix}-frontend"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"

@@ -2,6 +2,10 @@
 # Tasks reach Supabase, Qdrant Cloud and the LLM API through the NAT gateway.
 data "aws_availability_zones" "available" {
   state = "available"
+  filter { # only AZs enabled by default, so a newly added opt-in zone cannot change the plan (CKV_AWS_394)
+    name   = "opt-in-status"
+    values = ["opt-in-not-required"]
+  }
 }
 
 locals {
@@ -100,6 +104,7 @@ resource "aws_security_group" "alb" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "alb_http" {
+  # checkov:skip=CKV_AWS_260: port 80 only redirects to HTTPS when a certificate is set; without one this is a dev-only HTTP listener. Range is var.allowed_ingress_cidrs.
   for_each          = toset(var.allowed_ingress_cidrs)
   security_group_id = aws_security_group.alb.id
   description       = "HTTP from allowed CIDRs"
@@ -148,6 +153,7 @@ resource "aws_security_group" "efs" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "backend_from_alb" {
+  description = "FastAPI port from the ALB"
   security_group_id            = aws_security_group.backend.id
   referenced_security_group_id = aws_security_group.alb.id
   ip_protocol                  = "tcp"
@@ -156,6 +162,7 @@ resource "aws_vpc_security_group_ingress_rule" "backend_from_alb" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "frontend_from_alb" {
+  description = "Next.js port from the ALB"
   security_group_id            = aws_security_group.frontend.id
   referenced_security_group_id = aws_security_group.alb.id
   ip_protocol                  = "tcp"
@@ -164,6 +171,7 @@ resource "aws_vpc_security_group_ingress_rule" "frontend_from_alb" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "redis_from_backend" {
+  description = "Redis from backend tasks"
   security_group_id            = aws_security_group.redis.id
   referenced_security_group_id = aws_security_group.backend.id
   ip_protocol                  = "tcp"
@@ -172,6 +180,7 @@ resource "aws_vpc_security_group_ingress_rule" "redis_from_backend" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "efs_from_backend" {
+  description = "NFS from backend tasks"
   security_group_id            = aws_security_group.efs.id
   referenced_security_group_id = aws_security_group.backend.id
   ip_protocol                  = "tcp"
@@ -180,6 +189,7 @@ resource "aws_vpc_security_group_ingress_rule" "efs_from_backend" {
 }
 
 resource "aws_vpc_security_group_egress_rule" "alb_to_backend" {
+  description = "ALB to backend tasks"
   security_group_id            = aws_security_group.alb.id
   referenced_security_group_id = aws_security_group.backend.id
   ip_protocol                  = "tcp"
@@ -188,6 +198,7 @@ resource "aws_vpc_security_group_egress_rule" "alb_to_backend" {
 }
 
 resource "aws_vpc_security_group_egress_rule" "alb_to_frontend" {
+  description = "ALB to frontend tasks"
   security_group_id            = aws_security_group.alb.id
   referenced_security_group_id = aws_security_group.frontend.id
   ip_protocol                  = "tcp"
@@ -197,6 +208,7 @@ resource "aws_vpc_security_group_egress_rule" "alb_to_frontend" {
 
 # Tasks need outbound 443 (Supabase, Qdrant Cloud, LLM API, ECR, Secrets Manager) and Redis/EFS inside the VPC.
 resource "aws_vpc_security_group_egress_rule" "backend_https" {
+  description = "HTTPS to Supabase, Qdrant Cloud, LLM API, ECR"
   security_group_id = aws_security_group.backend.id
   ip_protocol       = "tcp"
   from_port         = 443
@@ -206,6 +218,7 @@ resource "aws_vpc_security_group_egress_rule" "backend_https" {
 
 # Supabase Postgres: direct 5432, pooler 6543.
 resource "aws_vpc_security_group_egress_rule" "backend_postgres" {
+  description = "Supabase Postgres (5432) and pooler (6543)"
   security_group_id = aws_security_group.backend.id
   ip_protocol       = "tcp"
   from_port         = 5432
@@ -214,6 +227,7 @@ resource "aws_vpc_security_group_egress_rule" "backend_postgres" {
 }
 
 resource "aws_vpc_security_group_egress_rule" "backend_redis" {
+  description = "Redis in the VPC"
   security_group_id            = aws_security_group.backend.id
   referenced_security_group_id = aws_security_group.redis.id
   ip_protocol                  = "tcp"
@@ -222,6 +236,7 @@ resource "aws_vpc_security_group_egress_rule" "backend_redis" {
 }
 
 resource "aws_vpc_security_group_egress_rule" "backend_efs" {
+  description = "NFS to EFS in the VPC"
   security_group_id            = aws_security_group.backend.id
   referenced_security_group_id = aws_security_group.efs.id
   ip_protocol                  = "tcp"
@@ -230,9 +245,54 @@ resource "aws_vpc_security_group_egress_rule" "backend_efs" {
 }
 
 resource "aws_vpc_security_group_egress_rule" "frontend_https" {
+  description = "HTTPS for ECR pull and CloudWatch Logs"
   security_group_id = aws_security_group.frontend.id
   ip_protocol       = "tcp"
   from_port         = 443
   to_port           = 443
   cidr_ipv4         = "0.0.0.0/0" # ECR image pull and CloudWatch Logs through NAT
+}
+
+# ---- VPC flow logs (CKV2_AWS_11) --------------------------------------------
+
+resource "aws_cloudwatch_log_group" "flow" {
+  name              = "/clouddesk/${var.environment}/vpc-flow"
+  retention_in_days = 365
+  kms_key_id        = aws_kms_key.main.arn
+}
+
+data "aws_iam_policy_document" "flow_assume" {
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["vpc-flow-logs.amazonaws.com"]
+    }
+  }
+}
+
+data "aws_iam_policy_document" "flow_write" {
+  statement {
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"]
+    resources = ["${aws_cloudwatch_log_group.flow.arn}:*"]
+  }
+}
+
+resource "aws_iam_role" "flow" {
+  name               = "${var.name_prefix}-vpc-flow"
+  assume_role_policy = data.aws_iam_policy_document.flow_assume.json
+}
+
+resource "aws_iam_role_policy" "flow" {
+  name   = "write-flow-logs"
+  role   = aws_iam_role.flow.id
+  policy = data.aws_iam_policy_document.flow_write.json
+}
+
+resource "aws_flow_log" "main" {
+  vpc_id               = aws_vpc.main.id
+  traffic_type         = "ALL"
+  log_destination_type = "cloud-watch-logs"
+  log_destination      = aws_cloudwatch_log_group.flow.arn
+  iam_role_arn         = aws_iam_role.flow.arn
 }
