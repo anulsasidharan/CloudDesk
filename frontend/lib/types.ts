@@ -181,7 +181,7 @@ export interface WorkflowEvent {
   created_at: string;
 }
 
-// Routes below are in the contract but not built in the backend yet (see docs/API_CONTRACT.md).
+// Implemented: GET /dashboard/summary.
 export interface DashboardSummary {
   open_tickets: number;
   resolved_today: number;
@@ -194,6 +194,7 @@ export interface DashboardSummary {
   agent_activity: WorkflowEvent[];
 }
 
+// Implemented: GET /agents, /escalations, /audit. Only /settings is still unbuilt (docs/API_CONTRACT.md).
 export interface AgentInfo {
   name: string;
   role: string;

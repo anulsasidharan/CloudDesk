@@ -37,6 +37,13 @@ Non-goals for v1:
 Enforced by `require_role` in `backend/app/core/security.py` (`viewer 1 < agent 2 < admin 3`).
 Demo users: `admin@clouddesk.demo`, `sam.agent@clouddesk.demo`, `vic.viewer@clouddesk.demo`.
 
+**Real sign-in is Supabase Auth** (email + password; `/signup`, email confirmation, `/forgot-password`,
+`/reset-password`). The role is read from `profiles.role`, never from a token claim, and **every new
+account is `viewer`**. There is deliberately no role choice at signup (anyone could pick admin). An admin
+raises roles in Settings → Users and roles (`PATCH /users/{id}/role`, audited, the last admin cannot be
+removed), or the first admin is bootstrapped with `make set-role EMAIL=… ROLE=admin`. A role-request
+flow (user asks, admin approves) is designed but **not built**.
+
 ---
 
 ## 3. Functional requirements (F1–F14)
@@ -316,8 +323,13 @@ tags, summary) → `chunk_article` → embeddings → vector store + BM25 → `r
   data before a reply is shown. Failure raises risk to `high`.
 - **Secrets:** never in code, never in memory notes, never in logs. Only `.env` (git-ignored) and
   `.env.example` (committed, placeholders only). `tests/deployment` checks no `.env` is committed.
-- **JWT:** HS256 via PyJWT, `settings.effective_jwt_secret` (Supabase JWT secret when set). Demo tokens
-  expire in 8 h.
+- **JWT:** demo tokens are HS256 via PyJWT with `settings.effective_jwt_secret` (Supabase legacy JWT
+  secret when set); they expire in 8 h. Supabase tokens are HS256 (legacy secret) **or ES256/RS256**: newer
+  projects (`sb_publishable_…` keys) sign asymmetrically, and those are verified against
+  `{SUPABASE_URL}/auth/v1/.well-known/jwks.json` (`pyjwt[crypto]`, cached 10 min; refused when
+  `SUPABASE_URL` is unset). The key is never taken from the token header.
+  **When `SUPABASE_URL` is set the issuer (`…/auth/v1`) is required, and demo tokens have none**, so do not
+  combine `SUPABASE_URL` with the demo-login buttons: pick Supabase sign-in or demo users.
 - **Rate limit (N2):** fixed window per client in Redis, `RATE_LIMIT_PER_MINUTE` (demo 120).
 - **Audit (N6):** `AuditMiddleware` writes `audit_logs` for every non-GET request.
 - **Request IDs (N3):** `RequestIdMiddleware` reads/creates `X-Request-ID`; exposed through CORS.
@@ -341,6 +353,10 @@ tags, summary) → `chunk_article` → embeddings → vector store + BM25 → `r
 
 ```text
 DEMO_MODE, ENVIRONMENT, CORS_ORIGINS, JWT_SECRET, SUPABASE_JWT_SECRET
+SUPABASE_URL            https://<project>.supabase.co (sets the expected issuer and the JWKS URL)
+NEXT_PUBLIC_API_URL     the BACKEND url the browser calls (local: http://localhost:8000, never the frontend port)
+NEXT_PUBLIC_SITE_URL    the frontend url (email links go to <it>/auth/callback; add it to Supabase Redirect URLs)
+NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY   build args (anon/publishable key only, never service-role)
 DATABASE_URL            sqlite+aiosqlite:///./data/support.db  |  postgresql+asyncpg://…
 CHECKPOINT_DB_PATH      ./data/checkpoints.db  |  :memory: (tests)
 REDIS_URL               empty → fakeredis  |  redis://redis:6379/0
@@ -363,8 +379,9 @@ LANGCHAIN_TRACING_V2, LANGCHAIN_API_KEY, LANGCHAIN_PROJECT (clouddesk-support)
 - Backend is reached **only** through `frontend/lib/api.ts` (typed client, bearer token in `localStorage`,
   401 → `/login?reason=expired`, `NetworkError` banner with auto-retry). `types.ts` mirrors `API_CONTRACT.md`.
 - Polling via `usePolling` (2 s on the ticket screen) for workflow progress.
-- Pages: `/login`, `/dashboard`, `/tickets`, `/tickets/[id]`, `/customers`, `/customers/[id]`, `/knowledge`,
-  `/escalations`, `/agents`, `/audit`, `/settings`, `/api/health`. Nav declared once in `components/layout/nav.ts`.
+- Pages: `/login`, `/signup`, `/forgot-password`, `/reset-password`, `/auth/callback`, `/dashboard`, `/tickets`,
+  `/tickets/new` (agent+ raises a ticket for a customer; viewers see it disabled), `/tickets/[id]`, `/customers`,
+  `/customers/[id]`, `/knowledge`, `/escalations`, `/agents`, `/audit`, `/settings`, `/api/health`. Nav declared once in `components/layout/nav.ts`.
 - Ticket screen is a three-column grid: messages + composer (left), customer panel (centre),
   workflow panel with 12 steps, chips, evidence, diagnosis, actions, editable reply (right).
 - **Role-aware UI:** viewer sees disabled action buttons (`canAct`). Approve/Reject only when
@@ -378,7 +395,13 @@ LANGCHAIN_TRACING_V2, LANGCHAIN_API_KEY, LANGCHAIN_PROJECT (clouddesk-support)
 `docs/API_CONTRACT.md` is the source of truth for every route and type. Summary of groups:
 `/auth` · `/dashboard/summary` · `/tickets` (+ `/run`, `/workflow`, `/events`, `/reply`, `/request-info`,
 `/escalate`) · `/approvals` (+ approve/reject) · `/customers` · `/knowledge` (+ search, reindex) ·
-`/escalations` · `/agents` · `/audit` · `/settings` · `/mcp/tools`.
+`/escalations` · `/agents` · `/audit` · `/settings` · `/mcp/tools` · `/users` (admin).
+
+**Built:** auth, users, dashboard/summary, tickets (incl. create), approvals, customers, knowledge,
+`GET /escalations`, `GET /agents`, `GET /audit` (all read-only, viewer+). **Not built:** `GET /settings`
+(the page shows "Not available yet"), `PATCH /escalations/{id}` (contract says `resolved`, the enum says
+`closed`: reconcile first), `/mcp/tools`. The frontend shows a "Not available yet" state for a 404 on a
+route that does not exist.
 
 Rule: if an endpoint changes, update `API_CONTRACT.md`, `backend/app/schemas/`, and `frontend/lib/types.ts`
 in the same change.
@@ -430,6 +453,7 @@ make backend          # FastAPI on :8000
 make demo             # CD-1002 refund end-to-end in terminal (pauses for approval)
 make demo TICKET=CD-1005
 make mcp              # MCP server (read-only tools)
+make set-role EMAIL=you@example.com ROLE=admin   # first-admin bootstrap / recovery (needs DATABASE_URL access)
 make test             # backend pytest, ~6 s, offline
 make lint             # ruff
 cd frontend && npm run dev | npm run lint | npm run test -- --run | npm run build
@@ -440,6 +464,20 @@ BASE_URL=http://localhost:8000 make smoke
 
 Windows: use `.venv/Scripts/python.exe`; `PYTHONPATH` must include `backend` (use `;` separator).
 Set `PYTHONIOENCODING=utf-8` for CLI output with symbols.
+
+Docker notes (learned the hard way):
+- Frontend is on **:3001** (`3001:3000`), backend on :8000. `NEXT_PUBLIC_API_URL` must be the backend
+  (`http://localhost:8000`); pointing it at 3001 leaves the dashboard on "Loading…" because `/auth/me` is
+  never answered by the API. Rebuild the frontend image after changing any `NEXT_PUBLIC_*`.
+- `docker-compose.prod.yml` requires all four `NEXT_PUBLIC_*` values (`${VAR:?…}`); set them in the root `.env`.
+- `scripts/` is not in the backend image. To run `set_role.py` against the container's SQLite
+  (`/srv/data/support.db`): `docker compose cp scripts/set_role.py backend:/tmp/set_role.py`, then
+  `docker compose exec -e PYTHONPATH=/srv/backend backend python /tmp/set_role.py --email … --role admin`.
+  In Git Bash set `MSYS_NO_PATHCONV=1` or `/tmp` is rewritten to a Windows path.
+- `.env` values leak into the test run through pydantic; `tests/conftest.py` blanks `SUPABASE_URL` and
+  `SUPABASE_JWT_SECRET` so a local `.env` cannot change test results.
+- Supabase refuses sign-in with "Email not confirmed" until the link is clicked; in dev either confirm the user
+  in the dashboard or turn off Confirm email (turn it back on for production).
 
 Git and GitHub flow is in `Git_GitHub_Workflow_Guide.docx`. Feature branches open against `development`,
 then `development` promotes to `testing`, then `main`. Remote:
@@ -475,6 +513,16 @@ Track what is **implemented**, **validated locally**, **needs cloud credentials*
 separately. Do not write "deployed" or "passes in CI" until it has. Current state: no cloud credentials
 used; nothing applied to a real account; workflows not executed on GitHub until the repo is pushed with
 secrets configured.
+
+Status as of the Supabase-auth work (all **validated locally** only; nothing is committed):
+- **Implemented and validated locally:** Supabase sign-up/sign-in/reset, ES256 JWKS verification, user-role
+  admin UI + CLI, `GET /dashboard/summary`, `/escalations`, `/agents`, `/audit`, New ticket page.
+  Backend 484 tests and frontend 64 tests pass; ruff, ESLint and `tsc` are clean.
+- **Not built:** `GET /settings`, `PATCH /escalations/{id}`, role-request flow, customer-facing portal or
+  inbound email/webhook (ticket intake is agent-created for now), OpenAI embeddings (only `fake` is wired
+  in `rag/vector_store.py`; `EMBEDDING_PROVIDER=openai` raises).
+- **Known oddity:** the escalation `reason` created by the CD-1013 run is the whole drafted customer reply,
+  not a policy reason. Investigate the `escalation` node before relying on that field.
 
 ---
 

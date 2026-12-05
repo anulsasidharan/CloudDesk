@@ -124,7 +124,9 @@ async def get_workflow(
     except ticket_service.TicketNotFoundError as exc:
         raise _not_found() from exc
     except workflow_service.NoWorkflowError as exc:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No workflow has run for this ticket") from exc
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "No workflow has run for this ticket"
+        ) from exc
 
 
 @router.get("/{ticket_id}/events", response_model=list[WorkflowEventOut])

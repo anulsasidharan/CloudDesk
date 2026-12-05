@@ -245,7 +245,9 @@ def validate_customer_output(
         email = email.lower()
         if email in allowed or email.rsplit("@", 1)[1] in PUBLIC_EMAIL_DOMAINS:
             continue
-        found.append(OutputViolation("other_customer_data", "email address that is not the customer's"))
+        found.append(
+            OutputViolation("other_customer_data", "email address that is not the customer's")
+        )
         break
     lowered = text.lower()
     for marker in other_customer_markers:

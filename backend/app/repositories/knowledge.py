@@ -20,7 +20,6 @@ class SupportArticleRepository(BaseRepository[SupportArticle]):
             stmt = stmt.where(SupportArticle.category == category)
         return list((await self.session.execute(stmt)).scalars())
 
-
     async def search(self, term: str = "", category: str | None = None) -> list[SupportArticle]:
         """Case-insensitive match on title, slug or summary, optionally within one category."""
         stmt = select(SupportArticle).order_by(SupportArticle.title)

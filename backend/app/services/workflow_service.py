@@ -121,7 +121,9 @@ async def _drive(run_id: str, graph_input: Any, thread_id: str, tracer: Workflow
         message="workflow completed",
         payload={"completed_nodes": len(state.get("completed_nodes", []))},
     )
-    logger.info("workflow completed", extra={"workflow_id": run_id, "tokens": usage.get("total_tokens", 0)})
+    logger.info(
+        "workflow completed", extra={"workflow_id": run_id, "tokens": usage.get("total_tokens", 0)}
+    )
 
 
 async def _handle_interrupt(run_id: str, state: dict[str, Any], tracer: WorkflowTracer) -> None:
@@ -222,7 +224,9 @@ async def resume_workflow(run_id: str, *, approved: bool, note: str | None = Non
             run = await WorkflowRunRepository(session).get(run_id)
             thread_id, ticket_id = run.thread_id, run.ticket_id
         tracer = WorkflowTracer(run_id, ticket_id)
-        await _drive(run_id, Command(resume={"approved": approved, "note": note}), thread_id, tracer)
+        await _drive(
+            run_id, Command(resume={"approved": approved, "note": note}), thread_id, tracer
+        )
     except Exception as exc:  # noqa: BLE001 - a background run must never raise
         await _fail(run_id, exc)
 

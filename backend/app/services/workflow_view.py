@@ -138,7 +138,9 @@ def build_view(run: WorkflowRun, actions: list[Any], approval: Any = None) -> di
         "risk": state.get("risk"),
         "escalation_required": bool(state.get("escalation_required", False)),
         "escalation_reason": state.get("escalation_reason"),
-        "approval_status": approval.status if approval else state.get("approval_status", "not_required"),
+        "approval_status": approval.status
+        if approval
+        else state.get("approval_status", "not_required"),
         "approval_request_id": approval.id if approval else None,
         "final_response": state.get("final_response"),
         "ticket_summary": state.get("ticket_summary"),

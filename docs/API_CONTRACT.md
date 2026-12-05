@@ -42,7 +42,7 @@ Errors: **401** without a token, **403** below admin, **404** `User not found`, 
 (`event=role_changed`, `target_user_id`, `from`, `to`).
 
 ## Dashboard
-`GET /dashboard/summary` → `{ open_tickets, resolved_today, pending_approvals, escalations_open, avg_resolution_minutes, by_severity:{low,medium,high,critical}, by_category:{[category]:number}, recent_tickets: TicketSummary[], agent_activity: WorkflowEvent[] }`
+`GET /dashboard/summary` → `{ open_tickets, resolved_today, pending_approvals, escalations_open, avg_resolution_minutes, by_severity:{low,medium,high,critical}, by_category:{[category]:number}, recent_tickets: TicketSummary[], agent_activity: WorkflowEvent[] }` Any role (`viewer`+). `open_tickets` = not resolved/closed; `resolved_today` = `resolved_at` since 00:00 UTC; `avg_resolution_minutes` is `0` until a ticket is resolved; `recent_tickets` = 8 most recently updated; `agent_activity` = 10 latest workflow events. *(Implemented)*
 
 ## Tickets
 | Method | Path | Notes |
@@ -148,17 +148,17 @@ CustomerMemory = { id, customer_id, kind: "preference"|"past_issue"|"troubleshoo
 ## Escalations
 | Method | Path |
 |---|---|
-| GET | `/escalations?status=` → `Escalation[]` |
-| PATCH | `/escalations/{id}` body `{ status: "open"|"acknowledged"|"resolved", note? }` |
+| GET | `/escalations?status=` → `Escalation[]`, newest first; any role; unknown `status` is **422**. *(Implemented)* |
+| PATCH | `/escalations/{id}` body `{ status: "open"|"acknowledged"|"resolved", note? }` *(Not built. Note `resolved` here vs `closed` in the enum: reconcile first.)* |
 
 `Escalation = { id, ticket_id, team, reason, severity, status: "open"|"acknowledged"|"closed", created_at }`
 
 ## Agents (observability page)
-`GET /agents` → `{ agents: AgentInfo[], graph: { nodes: {id,label}[], edges: {source,target,label?}[] }, recent_runs: WorkflowState[], stats: { runs_total, runs_completed, runs_failed, avg_duration_ms, total_tokens, total_estimated_cost_usd } }`
+`GET /agents` → `{ agents: AgentInfo[], graph: { nodes: {id,label}[], edges: {source,target,label?}[] }, stats: { runs_total, runs_completed, runs_failed, avg_duration_ms, total_tokens, total_estimated_cost_usd } }`. Any role. Run counts and timings come from `workflow_events`; `recent_runs` was dropped (the page does not use it). *(Implemented)*
 `AgentInfo = { name, role, description, tools: string[], last_run_at?, runs: number, avg_duration_ms: number }`
 
 ## Audit
-`GET /audit?page=&page_size=&actor=&action=` → `{ items: AuditLog[], total }`
+`GET /audit?page=&page_size=&actor=&action=` → `{ items: AuditLog[], total, page, page_size }`. Any role (`viewer`+); newest first; `page_size` 1-100 (default 20); `actor` matches the email, `action` matches the HTTP method or path (case-insensitive). `action` in a row is `detail.event` when set (e.g. `role_changed`), else `METHOD /path`. *(Implemented)*
 `AuditLog = { id, actor, actor_type: "user"|"agent"|"system", action, resource_type, resource_id, details: object, request_id, created_at }`
 
 ## Settings

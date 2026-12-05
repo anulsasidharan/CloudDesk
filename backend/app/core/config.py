@@ -89,7 +89,9 @@ class Settings(BaseSettings):
     langchain_api_key: SecretStr = Field(default=SecretStr(""), repr=False)
     langchain_project: str = "clouddesk-support"
 
-    @field_validator("llm_provider", "embedding_provider", "vector_store", "environment", mode="before")
+    @field_validator(
+        "llm_provider", "embedding_provider", "vector_store", "environment", mode="before"
+    )
     @classmethod
     def _normalize_token(cls, value: object) -> object:
         if isinstance(value, str):

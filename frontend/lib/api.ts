@@ -14,6 +14,7 @@ import type {
   Page,
   Role,
   RunAccepted,
+  Ticket,
   TicketDetail,
   TicketMessage,
   TicketSummary,
@@ -191,6 +192,8 @@ export const api = {
 
   tickets: (q: { status?: string; severity?: string; search?: string; page?: number; page_size?: number }) =>
     request<Page<TicketSummary>>("/api/v1/tickets", { query: q }),
+  createTicket: (data: { customer_id: string; subject: string; body: string; channel?: string }) =>
+    request<Ticket>("/api/v1/tickets", { method: "POST", body: data }),
   ticket: (id: string) => request<TicketDetail>(`/api/v1/tickets/${encodeURIComponent(id)}`),
   ticketEvents: (id: string) =>
     request<WorkflowEvent[]>(`/api/v1/tickets/${encodeURIComponent(id)}/events`),

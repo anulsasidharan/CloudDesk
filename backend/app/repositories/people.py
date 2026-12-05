@@ -72,7 +72,9 @@ class ProfileRepository(BaseRepository[Profile]):
             return
         holder = await self.get_by_email(email)
         if holder is not None and holder.id != profile.id:
-            _logger.warning("profile %s email differs from token and the new email is taken", profile.id)
+            _logger.warning(
+                "profile %s email differs from token and the new email is taken", profile.id
+            )
             return
         profile.email = email
         await self.session.flush()
@@ -88,7 +90,9 @@ class ProfileRepository(BaseRepository[Profile]):
         total = (
             await self.session.execute(select(func.count()).select_from(Profile).where(*conditions))
         ).scalar_one()
-        stmt = select(Profile).where(*conditions).order_by(Profile.email).limit(limit).offset(offset)
+        stmt = (
+            select(Profile).where(*conditions).order_by(Profile.email).limit(limit).offset(offset)
+        )
         return list((await self.session.execute(stmt)).scalars()), int(total)
 
     async def count_by_role(self, role: str) -> int:
@@ -117,7 +121,9 @@ class ProfileRepository(BaseRepository[Profile]):
             return profile, previous
         if previous == ADMIN_ROLE and len(admin_ids) <= 1:
             raise LastAdminError()
-        await self.session.execute(update(Profile).where(Profile.id == profile_id).values(role=role))
+        await self.session.execute(
+            update(Profile).where(Profile.id == profile_id).values(role=role)
+        )
         await self.session.refresh(profile)
         return profile, previous
 
@@ -134,10 +140,11 @@ class CustomerRepository(BaseRepository[Customer]):
         if query.strip():
             like = f"%{query.strip().lower()}%"
             stmt = stmt.where(
-                Customer.name.ilike(like) | Customer.company.ilike(like) | Customer.email.ilike(like)
+                Customer.name.ilike(like)
+                | Customer.company.ilike(like)
+                | Customer.email.ilike(like)
             )
         return list((await self.session.execute(stmt)).scalars())
-
 
     async def page(
         self, query: str = "", *, limit: int = 20, offset: int = 0
@@ -147,12 +154,18 @@ class CustomerRepository(BaseRepository[Customer]):
         if query.strip():
             like = f"%{query.strip().lower()}%"
             conditions.append(
-                Customer.name.ilike(like) | Customer.company.ilike(like) | Customer.email.ilike(like)
+                Customer.name.ilike(like)
+                | Customer.company.ilike(like)
+                | Customer.email.ilike(like)
             )
         total = (
-            await self.session.execute(select(func.count()).select_from(Customer).where(*conditions))
+            await self.session.execute(
+                select(func.count()).select_from(Customer).where(*conditions)
+            )
         ).scalar_one()
-        stmt = select(Customer).where(*conditions).order_by(Customer.name).limit(limit).offset(offset)
+        stmt = (
+            select(Customer).where(*conditions).order_by(Customer.name).limit(limit).offset(offset)
+        )
         return list((await self.session.execute(stmt)).scalars()), int(total)
 
     async def get_many(self, ids: list[str]) -> dict[str, Customer]:
@@ -179,7 +192,9 @@ class WorkspaceRepository(BaseRepository[Workspace]):
     model = Workspace
 
     async def list_for_customer(self, customer_id: str) -> list[Workspace]:
-        stmt = select(Workspace).where(Workspace.customer_id == customer_id).order_by(Workspace.name)
+        stmt = (
+            select(Workspace).where(Workspace.customer_id == customer_id).order_by(Workspace.name)
+        )
         return list((await self.session.execute(stmt)).scalars())
 
 

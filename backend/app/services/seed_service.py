@@ -34,7 +34,12 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 DEMO_USERS: tuple[dict[str, str], ...] = (
     {"key": "admin", "email": "admin@clouddesk.demo", "full_name": "Alex Admin", "role": "admin"},
     {"key": "sam", "email": "sam.agent@clouddesk.demo", "full_name": "Sam Agent", "role": "agent"},
-    {"key": "vic", "email": "vic.viewer@clouddesk.demo", "full_name": "Vic Viewer", "role": "viewer"},
+    {
+        "key": "vic",
+        "email": "vic.viewer@clouddesk.demo",
+        "full_name": "Vic Viewer",
+        "role": "viewer",
+    },
 )
 
 # Insert order respects foreign keys. The value is the repository that owns the table.

@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from app.models.entities import (
     ApprovalRequest,
@@ -13,11 +13,23 @@ from app.models.entities import (
     WorkflowRun,
 )
 from app.repositories.base import BaseRepository
-from app.schemas.common import ApprovalStatus, RunStatus
+from app.schemas.common import ApprovalStatus, EscalationStatus, EventType, RunStatus
 
 
 class WorkflowRunRepository(BaseRepository[WorkflowRun]):
     model = WorkflowRun
+
+    async def counts_by_status(self) -> dict[str, int]:
+        stmt = select(WorkflowRun.status, func.count()).group_by(WorkflowRun.status)
+        return {status: int(n) for status, n in (await self.session.execute(stmt)).all()}
+
+    async def completed_spans(self) -> list[tuple[datetime, datetime]]:
+        """(created_at, completed_at) of finished-OK runs; averaged in the service."""
+        stmt = select(WorkflowRun.created_at, WorkflowRun.completed_at).where(
+            WorkflowRun.status == RunStatus.COMPLETED.value,
+            WorkflowRun.completed_at.is_not(None),
+        )
+        return [(c, d) for c, d in (await self.session.execute(stmt)).all()]
 
     async def latest_for_ticket(self, ticket_id: str) -> WorkflowRun | None:
         stmt = (
@@ -50,6 +62,40 @@ class WorkflowRunRepository(BaseRepository[WorkflowRun]):
 
 class WorkflowEventRepository(BaseRepository[WorkflowEvent]):
     model = WorkflowEvent
+
+    async def node_stats(self) -> dict[str, dict[str, Any]]:
+        """Per node: runs (distinct workflows), total duration, last finish time."""
+        stmt = (
+            select(
+                WorkflowEvent.node,
+                func.count(func.distinct(WorkflowEvent.workflow_id)),
+                func.coalesce(func.sum(WorkflowEvent.duration_ms), 0),
+                func.max(WorkflowEvent.created_at),
+            )
+            .where(WorkflowEvent.event_type == EventType.NODE_COMPLETED.value)
+            .where(WorkflowEvent.node.is_not(None))
+            .group_by(WorkflowEvent.node)
+        )
+        return {
+            node: {"runs": int(runs), "duration_ms": int(total), "last_run_at": last}
+            for node, runs, total, last in (await self.session.execute(stmt)).all()
+        }
+
+    async def usage_totals(self) -> tuple[int, float]:
+        stmt = select(
+            func.coalesce(func.sum(WorkflowEvent.input_tokens + WorkflowEvent.output_tokens), 0),
+            func.coalesce(func.sum(WorkflowEvent.cost_usd), 0.0),
+        )
+        tokens, cost = (await self.session.execute(stmt)).one()
+        return int(tokens), float(cost)
+
+    async def recent(self, limit: int) -> list[WorkflowEvent]:
+        stmt = (
+            select(WorkflowEvent)
+            .order_by(WorkflowEvent.created_at.desc(), WorkflowEvent.id.desc())
+            .limit(limit)
+        )
+        return list((await self.session.execute(stmt)).scalars())
 
     async def list_for_ticket(self, ticket_id: str) -> list[WorkflowEvent]:
         stmt = (
@@ -97,6 +143,14 @@ class ApprovalRepository(BaseRepository[ApprovalRequest]):
             .limit(1)
         )
         return (await self.session.execute(stmt)).scalar_one_or_none()
+
+    async def count_pending(self) -> int:
+        stmt = (
+            select(func.count())
+            .select_from(ApprovalRequest)
+            .where(ApprovalRequest.status == ApprovalStatus.PENDING.value)
+        )
+        return int((await self.session.execute(stmt)).scalar_one())
 
     async def list_filtered(self, status: str | None = None) -> list[ApprovalRequest]:
         stmt = select(ApprovalRequest).order_by(ApprovalRequest.created_at.desc())
@@ -177,6 +231,20 @@ class ApprovalRepository(BaseRepository[ApprovalRequest]):
 
 class EscalationRepository(BaseRepository[Escalation]):
     model = Escalation
+
+    async def list_filtered(self, status: str | None = None) -> list[Escalation]:
+        stmt = select(Escalation).order_by(Escalation.created_at.desc(), Escalation.id.desc())
+        if status:
+            stmt = stmt.where(Escalation.status == status)
+        return list((await self.session.execute(stmt)).scalars())
+
+    async def count_open(self) -> int:
+        stmt = (
+            select(func.count())
+            .select_from(Escalation)
+            .where(Escalation.status == EscalationStatus.OPEN.value)
+        )
+        return int((await self.session.execute(stmt)).scalar_one())
 
     async def ticket_ids_with_escalation(self, ticket_ids: list[str]) -> set[str]:
         if not ticket_ids:

@@ -102,6 +102,34 @@ class TicketRepository(BaseRepository[Ticket]):
         stmt = select(Ticket.status, func.count()).group_by(Ticket.status)
         return {status: int(n) for status, n in (await self.session.execute(stmt)).all()}
 
+    async def count_open(self) -> int:
+        closed = (TicketStatus.RESOLVED.value, TicketStatus.CLOSED.value)
+        stmt = select(func.count()).select_from(Ticket).where(Ticket.status.not_in(closed))
+        return int((await self.session.execute(stmt)).scalar_one())
+
+    async def count_resolved_since(self, since: datetime) -> int:
+        stmt = select(func.count()).select_from(Ticket).where(Ticket.resolved_at >= since)
+        return int((await self.session.execute(stmt)).scalar_one())
+
+    async def counts_by_severity(self) -> dict[str, int]:
+        stmt = select(Ticket.severity, func.count()).group_by(Ticket.severity)
+        rows = (await self.session.execute(stmt)).all()
+        return {sev: int(n) for sev, n in rows if sev}
+
+    async def counts_by_category(self) -> dict[str, int]:
+        stmt = select(Ticket.category, func.count()).group_by(Ticket.category)
+        rows = (await self.session.execute(stmt)).all()
+        return {cat: int(n) for cat, n in rows if cat}
+
+    async def resolution_spans(self) -> list[tuple[datetime, datetime]]:
+        """(created_at, resolved_at) for every resolved ticket; averaged in the service."""
+        stmt = select(Ticket.created_at, Ticket.resolved_at).where(Ticket.resolved_at.is_not(None))
+        return [(c, r) for c, r in (await self.session.execute(stmt)).all()]
+
+    async def recent(self, limit: int) -> list[Ticket]:
+        stmt = select(Ticket).order_by(Ticket.updated_at.desc(), Ticket.number.desc()).limit(limit)
+        return list((await self.session.execute(stmt)).scalars())
+
     async def set_status(self, ticket: Ticket, status: TicketStatus) -> Ticket:
         ticket.status = status.value
         if status in (TicketStatus.RESOLVED, TicketStatus.CLOSED) and ticket.resolved_at is None:
