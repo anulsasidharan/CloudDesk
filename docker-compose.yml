@@ -33,6 +33,8 @@ services:
       ENVIRONMENT: development
       CORS_ORIGINS: http://localhost:3001
       JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me-0123456789abcdef}
+      SUPABASE_JWT_SECRET: ${SUPABASE_JWT_SECRET:-}
+      SUPABASE_URL: ${SUPABASE_URL:-}
       REDIS_URL: redis://redis:6379/0
       LLM_PROVIDER: ${LLM_PROVIDER:-fake}
       LLM_API_KEY: ${LLM_API_KEY:-}
@@ -62,6 +64,10 @@ services:
       args:
         # Read by the BROWSER, so it is the published host port, not the service name.
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+        # Base compose is the demo stack. Production uses docker-compose.prod.yml.
+        NEXT_PUBLIC_DEMO_MODE: "true"
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}
     restart: unless-stopped
     ports:
       - "3001:3000"

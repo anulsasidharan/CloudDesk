@@ -17,6 +17,7 @@ _OFFLINE_ENV = {
     "CHECKPOINT_DB_PATH": ":memory:",
     "JWT_SECRET": "test-secret-not-for-production-use-only-32b",
     "SUPABASE_JWT_SECRET": "",
+    "SUPABASE_URL": "",
     "LLM_API_KEY": "",
     "RATE_LIMIT_PER_MINUTE": "100000",  # rate-limit tests build their own limiter
 }

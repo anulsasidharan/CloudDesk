@@ -1,0 +1,34 @@
+# Production override. Use together with the base file:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build
+# Every value marked ":?" must be exported (or be in a git-ignored .env) or compose refuses to start.
+# No secret is written in this file. It adds no services: it only changes how the four run.
+#
+# Status: validated statically only. Never run against a real Supabase project or Postgres.
+# Follow-up: real embeddings (EMBEDDING_PROVIDER is fake, so Qdrant retrieval is demo-grade).
+services:
+  backend:
+    environment:
+      DEMO_MODE: "false"
+      ENVIRONMENT: production
+      CORS_ORIGINS: ${CORS_ORIGINS:?set the console origin, e.g. https://support.example.com}
+      DATABASE_URL: ${DATABASE_URL:?set postgresql+asyncpg://user:password@host:5432/db}
+      JWT_SECRET: ${JWT_SECRET:?set a strong random secret}
+      SUPABASE_JWT_SECRET: ${SUPABASE_JWT_SECRET:?set the Supabase legacy JWT secret}
+      SUPABASE_URL: ${SUPABASE_URL:?set https://<project>.supabase.co}
+      LLM_PROVIDER: ${LLM_PROVIDER:?set a real provider, not fake}
+      LLM_API_KEY: ${LLM_API_KEY:?set the provider API key}
+      LLM_MODEL: ${LLM_MODEL:?set the model name}
+      VECTOR_STORE: qdrant
+      QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+      QDRANT_API_KEY: ${QDRANT_API_KEY:-}
+      EMBEDDING_PROVIDER: fake # follow-up: real embeddings need their own plan
+      CHECKPOINT_DB_PATH: /srv/data/checkpoints.db
+
+  frontend:
+    build:
+      args:
+        NEXT_PUBLIC_DEMO_MODE: "false"
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?set the public backend URL}
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:?set the public console URL}
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?set https://<project>.supabase.co}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:?set the Supabase anon key}

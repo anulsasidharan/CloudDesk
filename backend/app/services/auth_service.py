@@ -21,6 +21,7 @@ def to_user(profile: Profile) -> User:
         email=profile.email,
         full_name=profile.full_name,
         role=Role(profile.role),
+        avatar_url=profile.avatar_url,
     )
 
 

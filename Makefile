@@ -1,7 +1,7 @@
 # Windows: run from Git Bash / WSL, or call the commands directly (see CLAUDE.md section 14).
 # Uses uv; PYTHONPATH must include backend.
 
-.PHONY: setup seed ingest backend demo test lint
+.PHONY: setup seed ingest backend demo test lint set-role
 
 setup:
 	uv sync
@@ -27,6 +27,11 @@ test:
 
 lint:
 	uv run ruff check .
+
+# First-admin bootstrap and recovery: make set-role EMAIL=you@example.com ROLE=admin
+set-role:
+	@test -n "$(EMAIL)" -a -n "$(ROLE)" || { echo "usage: make set-role EMAIL=<email> ROLE=viewer|agent|admin"; exit 2; }
+	uv run python scripts/set_role.py --email "$(EMAIL)" --role "$(ROLE)"
 
 # ---- Phase 14: evaluation and delivery ----
 .PHONY: eval smoke terraform-validate compose-check

@@ -17,7 +17,12 @@ from app.repositories import (
     WorkflowRunRepository,
     WorkspaceRepository,
 )
-from app.repositories.people import content_hash
+from app.repositories.people import (
+    LastAdminError,
+    ProfileConflictError,
+    ProfileRepository,
+    content_hash,
+)
 from app.schemas.common import ApprovalStatus, RunStatus, TicketStatus
 from app.services.seed_service import SEED_TABLES, build_seed_records
 from sqlalchemy.exc import IntegrityError
@@ -185,3 +190,75 @@ async def test_workflow_run_approval_and_escalation_round_trip(session):
         workflow_id=run.id, ticket_id=ticket.id, event_type="node_started", node="understand_ticket"
     )
     assert len(await WorkflowEventRepository(session).list_for_ticket(ticket.id)) == 1
+
+
+# ---- Supabase auth: profile provisioning and role changes ----
+
+
+async def test_get_or_provision_creates_a_viewer_once(session):
+    repo = ProfileRepository(session)
+    profile, created = await repo.get_or_provision("new-1", "New@X.io", "New", default_role="viewer")
+    assert created and (profile.role, profile.email) == ("viewer", "new@x.io")
+    again, created_again = await repo.get_or_provision("new-1", "new@x.io", "New", default_role="viewer")
+    assert not created_again and again.id == "new-1"
+    assert await repo.count() == len(build_seed_records()["profiles"]) + 1
+
+
+async def test_get_or_provision_recovers_from_a_lost_race(session):
+    repo = ProfileRepository(session)
+    await repo.add(id="race-1", email="race@x.io", full_name="Race", role="agent")
+    real_get = repo.get
+    calls = 0
+
+    async def blind_first_get(entity_id):
+        # The loser's first SELECT ran before the winner committed, so it saw nothing.
+        nonlocal calls
+        calls += 1
+        return None if calls == 1 else await real_get(entity_id)
+
+    repo.get = blind_first_get
+    profile, created = await repo.get_or_provision("race-1", "race@x.io", "Race", default_role="viewer")
+    assert calls == 2 and not created
+    assert profile.role == "agent"  # the existing row wins; the role is not reset
+
+
+async def test_email_held_by_another_id_is_a_conflict_and_leaves_no_row(session):
+    repo = ProfileRepository(session)
+    with pytest.raises(ProfileConflictError):
+        await repo.get_or_provision(
+            "other-sub", "sam.agent@clouddesk.demo", "Imposter", default_role="viewer"
+        )
+    assert await repo.get("other-sub") is None
+    assert (await repo.get_by_email("sam.agent@clouddesk.demo")).role == "agent"
+
+
+async def test_email_change_syncs_only_when_the_new_address_is_free(session):
+    repo = ProfileRepository(session)
+    await repo.get_or_provision("sync-1", "old@x.io", "S", default_role="viewer")
+    profile, _ = await repo.get_or_provision("sync-1", "new@x.io", "S", default_role="viewer")
+    assert profile.email == "new@x.io"
+    profile, _ = await repo.get_or_provision("sync-1", "vic.viewer@clouddesk.demo", "S", default_role="viewer")
+    assert profile.email == "new@x.io"  # taken: keep the old one
+
+
+async def test_page_count_by_role_and_set_role(session):
+    repo = ProfileRepository(session)
+    items, total = await repo.page("clouddesk.demo")
+    assert total == 3 and [p.email for p in items] == sorted(p.email for p in items)
+    assert await repo.count_by_role("admin") == 1
+    vic = await repo.get_by_email("vic.viewer@clouddesk.demo")
+    changed = await repo.set_role(vic.id, "agent")
+    assert changed is not None and changed[1] == "viewer" and changed[0].role == "agent"
+    assert await repo.set_role("missing", "agent") is None
+
+
+async def test_set_role_refuses_to_remove_the_last_admin(session):
+    repo = ProfileRepository(session)
+    admin = await repo.first_with_role("admin")
+    with pytest.raises(LastAdminError):
+        await repo.set_role(admin.id, "viewer")
+    assert (await repo.get(admin.id)).role == "admin"
+    # with a second admin the first may be demoted
+    vic = await repo.get_by_email("vic.viewer@clouddesk.demo")
+    await repo.set_role(vic.id, "admin")
+    assert (await repo.set_role(admin.id, "viewer"))[1] == "admin"

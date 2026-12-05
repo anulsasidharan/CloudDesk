@@ -49,12 +49,12 @@ Ship an agent console where a support agent opens a CloudDesk ticket, runs one w
 
 | ID | The system shall | Proven by | Phase |
 |---|---|---|---|
-| N1 | Authenticate with Supabase-compatible JWT (HS256) | Auth API tests | 3 |
+| N1 | Authenticate with Supabase-compatible JWT (HS256); role comes from `profiles`, never from token claims | Auth API tests; `tests/api/test_supabase_auth.py`, `tests/api/test_users_admin.py`, `tests/unit/test_security.py`, `tests/unit/test_runtime_checks.py` | 3 |
 | N2 | Rate-limit clients with a fixed window in Redis | Rate-limit test; demo ceiling 120/min | 3 |
 | N3 | Send `X-Request-ID` on every response | Request-id test | 1 |
 | N4 | Treat ticket text as data and contain prompt injection | `CD-1013` test | 7, 10 |
 | N5 | Validate customer-facing output before a reply is shown | Guardrail unit test; failed validation raises risk to `high` | 7 |
-| N6 | Audit every non-GET request | Audit middleware test | 3 |
+| N6 | Audit every non-GET request, plus profile provisioning and role changes | Audit middleware test; `tests/api/test_supabase_auth.py` (actor role from the profile), `tests/api/test_users_admin.py` (role_changed detail) | 3 |
 | N7 | Keep secrets out of memory notes | Scrub test with card, key, and password fixtures | 11 |
 | N8 | Build as containers that can be deployed to AWS, Azure, and GCP | Dockerfile and compose tests; Terraform validate | 13 |
 

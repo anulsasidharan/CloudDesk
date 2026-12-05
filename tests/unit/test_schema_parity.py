@@ -88,3 +88,44 @@ def test_category_check_matches_the_ten_categories():
     assert len(Category) == 10
     for category in Category:
         assert f"'{category.value}'" in SCHEMA
+
+
+# ---- 0003: Supabase Auth profile provisioning ----
+
+MIGRATION_0003 = ROOT / "database" / "migrations" / "0003_auth_profile_provisioning.sql"
+
+
+def _sql_code(path: Path) -> str:
+    return "\n".join(
+        line for line in path.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("--")
+    )
+
+
+def test_0003_trigger_function_is_security_definer_with_empty_search_path():
+    sql = _sql_code(MIGRATION_0003).lower()
+    assert "security definer" in sql
+    assert "set search_path = ''" in sql
+    assert "revoke execute on function public.handle_new_auth_user() from public, anon, authenticated" in sql
+
+
+def test_0003_always_inserts_viewer_and_never_reads_a_role_from_metadata():
+    sql = _sql_code(MIGRATION_0003).lower()
+    assert "'viewer'" in sql
+    assert "raw_app_meta_data" not in sql
+    assert not re.search(r"raw_user_meta_data\s*->>?\s*'role'", sql)
+    assert "role" not in re.sub(r"public\.profiles \(id, email, full_name, role\)", "", sql).replace("'viewer'", "")
+
+
+def test_0003_trigger_is_guarded_for_plain_postgres_and_mirrored_in_schema_sql():
+    sql = _sql_code(MIGRATION_0003)
+    assert "to_regclass('auth.users') is not null" in sql
+    body = MIGRATION_0003.read_text(encoding="utf-8").split("-- Supabase Auth integration", 1)[1]
+    assert body in SCHEMA
+
+
+def test_profiles_rls_has_no_authenticated_write_policy():
+    rls = (ROOT / "database" / "rls_policies.sql").read_text(encoding="utf-8")
+    for policy in re.findall(r"create policy \"[^\"]+\" on profiles\s+for (\w+) to (\w+)", rls):
+        command, role = policy
+        if role == "authenticated":
+            assert command == "select", policy

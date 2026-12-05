@@ -4,6 +4,7 @@ import { api } from "@/lib/api";
 import { useAsync } from "@/lib/hooks";
 import { hasRole } from "@/lib/format";
 import { useAuth } from "@/components/layout/AuthProvider";
+import { UserRoles } from "@/components/settings/UserRoles";
 import { Card, PageHeader } from "@/components/ui/Card";
 import { DataState } from "@/components/ui/DataState";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -24,6 +25,7 @@ export default function SettingsPage() {
   return (
     <>
       <PageHeader title="Settings" subtitle="How this environment is configured (read-only)" />
+      <UserRoles />
       <DataState loading={loading} error={error} onRetry={reload}>
         {data && (
           <div className="grid gap-4 lg:grid-cols-2">
